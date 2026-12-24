@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.wangbohua2942/celpix-mcp",
+  "title": "Celpix Sprite Sheet MCP",
+  "description": "Local stdio MCP server to inspect, pack, slice, and export 2D game sprite sheets and Sparrow XML.",
+  "version": "0.1.0",
+  "websiteUrl": "https://celpix.app/",
+  "repository": {
+    "url": "https://github.com/wangbohua2942/celpix-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "celpix-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

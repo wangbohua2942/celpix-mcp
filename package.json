@@ -1,6 +1,7 @@
 {
   "name": "celpix-mcp",
   "version": "0.1.0",
+  "mcpName": "io.github.wangbohua2942/celpix-mcp",
   "description": "Local, zero-API-cost MCP server for 2D game sprite sheets: inspect, pack PNG frames with foot alignment, slice sheets (grid or BFS auto-detect), parse FNF Sparrow XML, and export Godot 4 .tres, Phaser 3 JSON, Unity JSON, JSON Hash, Sparrow XML, and CSS keyframes.",
   "type": "module",
   "bin": {
