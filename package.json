@@ -1,0 +1,55 @@
+{
+  "name": "celpix-mcp",
+  "version": "0.1.0",
+  "description": "Local, zero-API-cost MCP server for 2D game sprite sheets: inspect, pack PNG frames with foot alignment, slice sheets (grid or BFS auto-detect), parse FNF Sparrow XML, and export Godot 4 .tres, Phaser 3 JSON, Unity JSON, JSON Hash, Sparrow XML, and CSS keyframes.",
+  "type": "module",
+  "bin": {
+    "celpix-mcp": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc && chmod +x dist/index.js",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "sprite-sheet",
+    "gamedev",
+    "godot",
+    "unity",
+    "phaser",
+    "sparrow-xml",
+    "pixel-art",
+    "claude-code",
+    "cursor"
+  ],
+  "author": "Bohua Wang (https://celpix.app)",
+  "homepage": "https://celpix.app/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wangbohua2942/celpix-mcp.git"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.24.0",
+    "pngjs": "^7.0.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pngjs": "^6.0.5",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
