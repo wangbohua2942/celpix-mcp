@@ -75,6 +75,13 @@ Prefer a visual canvas with onion skin, live 2D testbed, and GIF export? All 6 t
 - [Sprite Sheet Slicer](https://celpix.app/tools/sprite-sheet-slicer/)
 - [FNF Spritesheet to GIF](https://celpix.app/tools/fnf-spritesheet-to-gif/)
 
+## Glama
+
+`celpix-mcp` is listed on [Glama](https://glama.ai/mcp/servers/wangbohua2942/celpix-mcp). On the listing page, you can:
+
+- browse the server's tools and check its quality score
+- test the server online using [MCP Inspector](https://glama.ai/mcp/inspector)
+
 ## License
 
 MIT © 2026 [Bohua Wang / Celpix](https://celpix.app/)
