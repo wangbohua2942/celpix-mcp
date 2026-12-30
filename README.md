@@ -1,5 +1,7 @@
 # celpix-mcp
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-wangbohua2942-celpix-mcp-e93e03db/badge.svg)](https://www.tensorblock.co/mcp/servers/github-wangbohua2942-celpix-mcp-e93e03db)
+
 Local, zero-API-cost **Model Context Protocol (MCP)** server for 2D game sprite sheets — powered by [`celpix-engine`](https://github.com/wangbohua2942/celpix-engine) and built by [Celpix](https://celpix.app/).
 
 No GPU, no cloud uploads, no API keys required. Give Claude Code, Cursor, Claude Desktop, or Antigravity direct tools to inspect, pack, slice, parse Sparrow XML, and export engine-ready sprite sheet metadata locally.
