@@ -13,6 +13,7 @@ import {
   generateAtlasMetadata,
   guessSpriteGrid,
   hexToRgb,
+  measureOpaqueBounds,
   parseSparrowXml,
 } from "./sprite-engine.js";
 
@@ -126,7 +127,13 @@ export function handlePackSpritesheet(input: PackInput) {
     for (const fp of input.framePaths) {
       const png = readPngFile(fp);
       loadedPngs.push(png);
-      frameSizes.push({ width: png.width, height: png.height, name: path.basename(fp) });
+      const rgba = new Uint8ClampedArray(png.data.buffer, png.data.byteOffset, png.data.byteLength);
+      frameSizes.push({
+        width: png.width,
+        height: png.height,
+        name: path.basename(fp),
+        bounds: measureOpaqueBounds(rgba, png.width, png.height),
+      });
     }
   } else if (input.frames && input.frames.length > 0) {
     frameSizes = input.frames;
@@ -154,7 +161,7 @@ export function handlePackSpritesheet(input: PackInput) {
     sheet.data.fill(0);
     for (const rect of plan.rects) {
       const src = loadedPngs[rect.index];
-      blitRegion(src, sheet, 0, 0, src.width, src.height, rect.drawX, rect.drawY);
+      blitRegion(src, sheet, rect.cropX, rect.cropY, rect.cropW, rect.cropH, rect.drawX, rect.drawY);
     }
     writtenImage = writePngFile(input.outputImagePath, sheet);
   }

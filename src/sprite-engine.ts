@@ -6,10 +6,21 @@ export type PackLayout = "horizontal" | "grid" | "vertical";
 export type FrameAlign = "center" | "bottom-center";
 export type AtlasFormat = "hash" | "phaser" | "godot" | "unity" | "sparrow" | "css";
 
+export interface OpaqueBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+  empty: boolean;
+}
+
 export interface FrameSize {
   width: number;
   height: number;
   name?: string;
+  bounds?: OpaqueBounds;
 }
 
 export interface PackedRect {
@@ -23,6 +34,10 @@ export interface PackedRect {
   drawY: number;
   srcW: number;
   srcH: number;
+  cropX: number;
+  cropY: number;
+  cropW: number;
+  cropH: number;
 }
 
 export interface PackPlan {
@@ -40,6 +55,62 @@ export interface PackPlan {
 export interface PackOptions {
   align?: FrameAlign;
   columns?: number;
+}
+
+/** Scan RGBA buffer and return the tight opaque content bounds (for content-based foot alignment). */
+export function measureOpaqueBounds(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  alphaThreshold = 10
+): OpaqueBounds {
+  const safeW = Math.max(0, Math.round(width));
+  const safeH = Math.max(0, Math.round(height));
+  if (safeW === 0 || safeH === 0 || rgba.length < safeW * safeH * 4) {
+    return { minX: 0, minY: 0, maxX: Math.max(0, safeW - 1), maxY: Math.max(0, safeH - 1), width: safeW, height: safeH, empty: true };
+  }
+  let minX = safeW;
+  let minY = safeH;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < safeH; y++) {
+    const rowOff = y * safeW;
+    for (let x = 0; x < safeW; x++) {
+      if (rgba[(rowOff + x) * 4 + 3] > alphaThreshold) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) {
+    return { minX: 0, minY: 0, maxX: safeW - 1, maxY: safeH - 1, width: safeW, height: safeH, empty: true };
+  }
+  return { minX, minY, maxX, maxY, width: maxX - minX + 1, height: maxY - minY + 1, empty: false };
+}
+
+/** Natural filename sort comparator (walk_2 sorts before walk_10). */
+export function compareNatural(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}
+
+function dedupeFrameName(rawName: string, used: Set<string>): string {
+  if (!used.has(rawName)) {
+    used.add(rawName);
+    return rawName;
+  }
+  const dot = rawName.lastIndexOf(".");
+  const stem = dot > 0 ? rawName.slice(0, dot) : rawName;
+  const ext = dot > 0 ? rawName.slice(dot) : "";
+  let n = 2;
+  let candidate = `${stem}_${n}${ext}`;
+  while (used.has(candidate)) {
+    n++;
+    candidate = `${stem}_${n}${ext}`;
+  }
+  used.add(candidate);
+  return candidate;
 }
 
 export function computePackLayout(
@@ -77,6 +148,7 @@ export function computePackLayout(
   const sheetWidth = cols * cellWidth + (cols - 1) * pad;
   const sheetHeight = rows * cellHeight + (rows - 1) * pad;
 
+  const usedNames = new Set<string>();
   const rects: PackedRect[] = frames.map((f, index) => {
     const col = index % cols;
     const row = Math.floor(index / cols);
@@ -84,10 +156,18 @@ export function computePackLayout(
     const y = row * (cellHeight + pad);
     const srcW = Math.round(f.width);
     const srcH = Math.round(f.height);
-    const drawX = x + Math.floor((cellWidth - srcW) / 2);
-    const drawY = align === "bottom-center" ? y + (cellHeight - srcH) : y + Math.floor((cellHeight - srcH) / 2);
-    const name = f.name || `frame_${String(index).padStart(2, "0")}.png`;
-    return { index, name, x, y, w: cellWidth, h: cellHeight, drawX, drawY, srcW, srcH };
+
+    const hasContentBounds = align === "bottom-center" && Boolean(f.bounds && !f.bounds.empty);
+    const cropX = hasContentBounds ? f.bounds!.minX : 0;
+    const cropY = hasContentBounds ? f.bounds!.minY : 0;
+    const cropW = hasContentBounds ? f.bounds!.width : srcW;
+    const cropH = hasContentBounds ? f.bounds!.height : srcH;
+
+    const drawX = x + Math.floor((cellWidth - cropW) / 2);
+    const drawY = align === "bottom-center" ? y + (cellHeight - cropH) : y + Math.floor((cellHeight - cropH) / 2);
+    const baseName = f.name || `frame_${String(index).padStart(2, "0")}.png`;
+    const name = dedupeFrameName(baseName, usedNames);
+    return { index, name, x, y, w: cellWidth, h: cellHeight, drawX, drawY, srcW, srcH, cropX, cropY, cropW, cropH };
   });
 
   return { sheetWidth, sheetHeight, cellWidth, cellHeight, cols, rows, padding: pad, align, rects };
@@ -213,7 +293,7 @@ export function generateAtlasMetadata(
   if (format === "godot") {
     const subLines = plan.rects.map(
       (r, idx) =>
-        `[sub_resource type="AtlasTexture" id="AtlasTexture_${idx}"]\natlas = ExtResource("1_sheet")\nregion = Rect2(${r.x}, ${r.y}, ${r.w}, ${r.h})`
+        `[sub_resource type="AtlasTexture" id="AtlasTexture_${idx}"]\natlas = ExtResource("1_sheet")\nregion = Rect2(${r.x}, ${r.y}, ${r.w}, ${r.h})\nfilter_clip = true`
     );
     const frameEntries = plan.rects
       .map((_, idx) => `{\n"duration": 1.0,\n"texture": SubResource("AtlasTexture_${idx}")\n}`)
@@ -237,13 +317,18 @@ export function generateAtlasMetadata(
   }
 
   if (format === "sparrow") {
-    const lines = plan.rects.map((r, idx) => {
-      const basePrefix = r.name
-        .replace(/\.[^.]+$/, "")
-        .replace(/\d+$/, "")
-        .replace(/[_-]+$/, "")
-        .trim() || "sprite";
-      const frameName = `${basePrefix}${String(idx).padStart(4, "0")}`;
+    const prefixCounts = new Map<string, number>();
+    const lines = plan.rects.map((r) => {
+      const basePrefix =
+        r.name
+          .replace(/\.[^.]+$/, "")
+          .replace(/(?:[_-]\d+)+$/, "")
+          .replace(/\d+$/, "")
+          .replace(/[_-]+$/, "")
+          .trim() || "sprite";
+      const localIdx = prefixCounts.get(basePrefix) ?? 0;
+      prefixCounts.set(basePrefix, localIdx + 1);
+      const frameName = `${basePrefix}${String(localIdx).padStart(4, "0")}`;
       return `  <SubTexture name="${escapeXmlAttr(frameName)}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" frameX="0" frameY="0" frameWidth="${r.w}" frameHeight="${r.h}" />`;
     });
     const xml = [
@@ -257,6 +342,7 @@ export function generateAtlasMetadata(
   }
 
   if (format === "phaser") {
+    const usedPhaser = new Set<string>();
     const payload = {
       textures: [
         {
@@ -265,7 +351,7 @@ export function generateAtlasMetadata(
           size: { w: plan.sheetWidth, h: plan.sheetHeight },
           scale: 1,
           frames: plan.rects.map((r) => ({
-            filename: r.name,
+            filename: dedupeFrameName(r.name, usedPhaser),
             rotated: false,
             trimmed: false,
             sourceSize: { w: r.w, h: r.h },
@@ -280,9 +366,11 @@ export function generateAtlasMetadata(
   }
 
   // Default: TexturePacker / Aseprite compatible JSON Hash
+  const usedHash = new Set<string>();
   const framesObj: Record<string, unknown> = {};
   for (const r of plan.rects) {
-    framesObj[r.name] = {
+    const key = dedupeFrameName(r.name, usedHash);
+    framesObj[key] = {
       frame: { x: r.x, y: r.y, w: r.w, h: r.h },
       rotated: false,
       trimmed: false,
@@ -445,14 +533,31 @@ export function detectSpriteBounds(
     }
   }
 
-  // Row-major sort: group items whose vertical overlap is significant
-  raw.sort((a, b) => {
-    const rowTol = Math.min(a.h, b.h) * 0.5;
-    if (Math.abs(a.cy - b.cy) > rowTol) return a.y - b.y;
-    return a.x - b.x;
-  });
+  // Row clustering with strict weak ordering (eliminates non-transitive sort comparator bugs)
+  raw.sort((a, b) => a.y - b.y || a.x - b.x);
+  const clusteredRows: { top: number; bottom: number; items: typeof raw }[] = [];
+  for (const item of raw) {
+    const itemBottom = item.y + item.h;
+    const lastRow = clusteredRows[clusteredRows.length - 1];
+    if (lastRow) {
+      const overlap = Math.min(lastRow.bottom, itemBottom) - Math.max(lastRow.top, item.y);
+      const minH = Math.min(lastRow.bottom - lastRow.top, item.h);
+      if (overlap >= minH * 0.35) {
+        lastRow.items.push(item);
+        if (itemBottom > lastRow.bottom) lastRow.bottom = itemBottom;
+        continue;
+      }
+    }
+    clusteredRows.push({ top: item.y, bottom: itemBottom, items: [item] });
+  }
 
-  return raw.map((r, index) => ({ index, x: r.x, y: r.y, w: r.w, h: r.h }));
+  const ordered: typeof raw = [];
+  for (const row of clusteredRows) {
+    row.items.sort((a, b) => a.x - b.x || a.y - b.y);
+    ordered.push(...row.items);
+  }
+
+  return ordered.map((r, index) => ({ index, x: r.x, y: r.y, w: r.w, h: r.h }));
 }
 
 /** Clear pixels within Euclidean RGB tolerance of keyRgb (returns a new Uint8ClampedArray). */
@@ -501,6 +606,7 @@ export function rgbToHex(r: number, g: number, b: number): string {
 export interface SparrowSubTexture {
   name: string;
   prefix: string;
+  frameOrder?: number;
   x: number;
   y: number;
   width: number;
@@ -510,6 +616,8 @@ export interface SparrowSubTexture {
   frameWidth: number;
   frameHeight: number;
   rotated: boolean;
+  flipX?: boolean;
+  flipY?: boolean;
 }
 
 export interface SparrowAnimationGroup {
@@ -517,6 +625,8 @@ export interface SparrowAnimationGroup {
   frames: SparrowSubTexture[];
   canvasWidth: number;
   canvasHeight: number;
+  originOffsetX?: number;
+  originOffsetY?: number;
 }
 
 export interface SparrowParseResult {
@@ -525,21 +635,56 @@ export interface SparrowParseResult {
   animations: SparrowAnimationGroup[];
 }
 
+function decodeXmlEntities(value: string): string {
+  return value
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number.parseInt(dec, 10)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
 function readXmlAttr(tag: string, name: string): string | undefined {
   const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i");
   const m = tag.match(re);
-  return m ? (m[1] ?? m[2]) : undefined;
+  if (!m) return undefined;
+  return decodeXmlEntities(m[1] ?? m[2] ?? "");
 }
 
-/** Parse Sparrow/Starling XML using pure regex attribute extraction (works in Node and browsers). */
+function extractSparrowPrefixAndOrder(name: string): { prefix: string; order: number } {
+  const noExt = name.replace(/\.(?:png|webp|jpe?g)$/i, "");
+  // Adobe Animate FNF convention: "BF idle dance instance 10000" -> prefix "BF idle dance instance 1", frame 0
+  const instMatch = noExt.match(/^(.*?\binstance\s+\d+)(\d{4})$/i);
+  if (instMatch) {
+    return {
+      prefix: instMatch[1].trim() || noExt,
+      order: Number.parseInt(instMatch[2], 10),
+    };
+  }
+  const numMatch = noExt.match(/^(.*?)(\d+)$/);
+  if (numMatch && numMatch[1].trim().length > 0) {
+    return {
+      prefix: numMatch[1].trim(),
+      order: Number.parseInt(numMatch[2], 10),
+    };
+  }
+  return { prefix: noExt.trim() || name, order: 0 };
+}
+
+/** Parse Sparrow/Starling XML (DOM-free, strips comments, separates Animate instances, and sorts frames numerically). */
 export function parseSparrowXml(xmlText: string): SparrowParseResult {
-  const atlasMatch = xmlText.match(/<TextureAtlas\b[^>]*>/i);
+  const cleanXml = xmlText.replace(/<!--[\s\S]*?-->/g, "");
+  const atlasMatch = cleanXml.match(/<TextureAtlas\b[^>]*>/i);
   const imagePath = atlasMatch ? readXmlAttr(atlasMatch[0], "imagePath") || "" : "";
 
-  const subTags = xmlText.match(/<SubTexture\b[^>]*\/?>/gi) || [];
-  const groups = new Map<string, SparrowSubTexture[]>();
+  const subTags = cleanXml.match(/<SubTexture\b[^>]*\/?>/gi) || [];
+  const groups = new Map<string, { item: SparrowSubTexture; seq: number }[]>();
+  let validCount = 0;
 
-  for (const tag of subTags) {
+  for (let seq = 0; seq < subTags.length; seq++) {
+    const tag = subTags[seq];
     const name = readXmlAttr(tag, "name");
     if (!name) continue;
     const x = Number.parseInt(readXmlAttr(tag, "x") || "0", 10) || 0;
@@ -550,15 +695,19 @@ export function parseSparrowXml(xmlText: string): SparrowParseResult {
 
     const frameX = Number.parseInt(readXmlAttr(tag, "frameX") || "0", 10) || 0;
     const frameY = Number.parseInt(readXmlAttr(tag, "frameY") || "0", 10) || 0;
-    const frameWidth = Number.parseInt(readXmlAttr(tag, "frameWidth") || String(width), 10) || width;
-    const frameHeight = Number.parseInt(readXmlAttr(tag, "frameHeight") || String(height), 10) || height;
     const rotated = (readXmlAttr(tag, "rotated") || "").toLowerCase() === "true";
+    const flipX = (readXmlAttr(tag, "flipX") || "").toLowerCase() === "true";
+    const flipY = (readXmlAttr(tag, "flipY") || "").toLowerCase() === "true";
+    const uprightW = rotated ? height : width;
+    const uprightH = rotated ? width : height;
+    const frameWidth = Number.parseInt(readXmlAttr(tag, "frameWidth") || String(uprightW), 10) || uprightW;
+    const frameHeight = Number.parseInt(readXmlAttr(tag, "frameHeight") || String(uprightH), 10) || uprightH;
 
-    // FNF naming convention: "BF idle dance0000" -> prefix "BF idle dance"
-    const prefix = name.replace(/\d+$/, "").trim() || name;
+    const { prefix, order } = extractSparrowPrefixAndOrder(name);
     const item: SparrowSubTexture = {
       name,
       prefix,
+      frameOrder: order,
       x,
       y,
       width,
@@ -568,26 +717,45 @@ export function parseSparrowXml(xmlText: string): SparrowParseResult {
       frameWidth,
       frameHeight,
       rotated,
+      flipX,
+      flipY,
     };
     const list = groups.get(prefix) || [];
-    list.push(item);
+    list.push({ item, seq });
     groups.set(prefix, list);
+    validCount++;
   }
 
   const animations: SparrowAnimationGroup[] = [];
-  for (const [prefix, frames] of groups.entries()) {
+  for (const [prefix, entries] of groups.entries()) {
+    // Stable numeric sort by frame index (fixes out-of-order TexturePacker Sparrow exports)
+    entries.sort((a, b) => (a.item.frameOrder ?? 0) - (b.item.frameOrder ?? 0) || a.seq - b.seq);
+    const frames = entries.map((e) => e.item);
+
+    // Protect frames with positive frameX/frameY from clipping off left/top edges
+    let minDrawX = 0;
+    let minDrawY = 0;
+    for (const f of frames) {
+      if (-f.frameX < minDrawX) minDrawX = -f.frameX;
+      if (-f.frameY < minDrawY) minDrawY = -f.frameY;
+    }
+    const originOffsetX = -minDrawX;
+    const originOffsetY = -minDrawY;
+
     let canvasWidth = 1;
     let canvasHeight = 1;
     for (const f of frames) {
-      const cw = Math.max(f.frameWidth, f.rotated ? f.height : f.width);
-      const ch = Math.max(f.frameHeight, f.rotated ? f.width : f.height);
+      const uprightW = f.rotated ? f.height : f.width;
+      const uprightH = f.rotated ? f.width : f.height;
+      const cw = Math.max(f.frameWidth + originOffsetX, -f.frameX + originOffsetX + uprightW);
+      const ch = Math.max(f.frameHeight + originOffsetY, -f.frameY + originOffsetY + uprightH);
       if (cw > canvasWidth) canvasWidth = cw;
       if (ch > canvasHeight) canvasHeight = ch;
     }
-    animations.push({ prefix, frames, canvasWidth, canvasHeight });
+    animations.push({ prefix, frames, canvasWidth, canvasHeight, originOffsetX, originOffsetY });
   }
 
-  return { imagePath, totalSubTextures: subTags.length, animations };
+  return { imagePath, totalSubTextures: validCount, animations };
 }
 
 export type LoopMode = "loop" | "ping-pong" | "once";
