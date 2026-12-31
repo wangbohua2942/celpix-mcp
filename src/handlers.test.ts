@@ -124,4 +124,45 @@ describe("celpix-mcp handlers", () => {
     });
     expect(phaser.content).toContain('"textures"');
   });
+
+  it("exports accurate CSS animations across horizontal+gap, vertical+gap, and grid layouts", () => {
+    const hCss = handleExportMetadata({
+      format: "css",
+      frameWidth: 64,
+      frameHeight: 64,
+      frameCount: 4,
+      layout: "horizontal",
+      padding: 4,
+      fps: 8,
+    });
+    expect(hCss.content).toContain("steps(4)");
+    expect(hCss.content).toContain("to { background-position: -272px 0px; }");
+
+    const vCss = handleExportMetadata({
+      format: "css",
+      frameWidth: 64,
+      frameHeight: 64,
+      frameCount: 4,
+      layout: "vertical",
+      padding: 4,
+      fps: 8,
+    });
+    expect(vCss.content).toContain("steps(4)");
+    expect(vCss.content).toContain("to { background-position: 0px -272px; }");
+
+    const gCss = handleExportMetadata({
+      format: "css",
+      frameWidth: 64,
+      frameHeight: 64,
+      frameCount: 4,
+      layout: "grid",
+      columns: 2,
+      padding: 4,
+      fps: 8,
+    });
+    expect(gCss.content).toContain("steps(1, end)");
+    expect(gCss.content).toContain("25% { background-position: -68px 0px; }");
+    expect(gCss.content).toContain("50% { background-position: 0px -68px; }");
+    expect(gCss.content).toContain("75% { background-position: -68px -68px; }");
+  });
 });
